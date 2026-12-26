@@ -155,7 +155,7 @@ button.rename:enabled:hover{background:transparent;color:var(--accent)}
 .field{display:flex;flex-direction:column;gap:8px;flex:none;min-width:0}
 .field label,.field>span{font-weight:500;color:#d7d6df;font-size:14px}
 em{color:var(--accent);font-style:normal;margin-left:1px}
-input:not([type=checkbox],[type=radio],[type=file],[type=range]),textarea,select{
+input:not([type=checkbox],[type=radio],[type=file],[type=range]),textarea,select,#contestPicker{
   display:block;width:100%;min-width:0;background:#24242d;border:1px solid #3a3a45;border-radius:8px;
   padding:0 13px;height:clamp(40px,4.9vh,48px);outline:none;transition:border-color .15s
 }
@@ -163,6 +163,24 @@ input:not([type=file]):focus,textarea:focus,select:focus{border-color:var(--acce
 .control{position:relative;min-width:0}
 .control small,.control svg{position:absolute;right:13px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--faint);font-size:12px}
 select{appearance:none;cursor:pointer}
+.contest-control{position:relative;min-width:0}
+button#contestPicker{display:flex;align-items:center;justify-content:space-between;text-align:left;cursor:pointer}
+#contestPicker>svg{color:var(--faint);transition:transform .15s}
+#contestPicker[aria-expanded=true]>svg{transform:rotate(180deg)}
+#contestPicker:is(:focus-visible,[aria-expanded=true],[aria-invalid=true]){border-color:var(--accent);box-shadow:0 0 0 3px #ff80aa12}
+#contestOptions{
+  position:absolute;inset:calc(100% + 6px) 0 auto;z-index:4;padding:5px;
+  max-height:min(250px,44dvh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  background:#282831;border:1px solid #454550;border-radius:10px;box-shadow:0 12px 28px #0007
+}
+#contestChoice,#contestOptions [role=option]{display:flex;align-items:center;gap:9px;min-width:0}
+#contestOptions [role=option]{padding:10px 9px;min-height:44px;cursor:pointer;border-radius:6px}
+#contestOptions .highlight{background:#ffffff0e}
+#contestOptions [aria-selected=true]{color:#ff9aba;background:#ff84ad13}
+#contestOptions [aria-disabled=true]{color:#9797a5;cursor:not-allowed}
+#contestOptions svg{margin-left:auto;color:var(--accent)}
+.contest-badge{flex:none;font-size:11px;line-height:19px;padding:0 6px;border-radius:5px;color:#73dec7;background:#46c8a51c;white-space:nowrap}
+[aria-disabled=true] .contest-badge{color:#b2b2c0;background:#ffffff10}
 .intro{flex:1;min-height:143px;max-height:245px}
 .intro .control{flex:1}
 textarea{height:100%;position:absolute;inset:0;padding:10px 13px 28px;line-height:1.72;resize:none}
@@ -742,8 +760,20 @@ button.primary.danger:enabled:hover{background:#fa8a92;color:#251216}
       <form id="entry">
         <div class="fields">
           <div class="field">
-            <label for="contest">参加大赛 <em>*</em></label>
-            <div class="control"><select required id="contest"><option value="" selected disabled>请选择大赛</option><option>AI 漫剧创作大赛（示例）</option><option>青年影像作品征集（示例）</option></select><i data-icon="chevron-down"></i></div>
+            <label id="contestLabel" for="contestPicker">参加大赛 <em>*</em></label>
+            <div class="contest-control">
+              <select required id="contest" hidden autocomplete="off">
+                <option value="" selected disabled>请选择大赛</option>
+                <option data-registered>AI 漫剧创作大赛</option>
+                <option>青年影像作品征集</option>
+                <option data-registered>新视界短剧创作大赛</option>
+                <option disabled>光影故事短片大赛</option>
+              </select>
+              <button type="button" id="contestPicker" role="combobox" aria-labelledby="contestLabel" aria-required="true" aria-expanded="false" aria-controls="contestOptions" aria-haspopup="listbox">
+                <span id="contestChoice">请选择大赛</span><i data-icon="chevron-down"></i>
+              </button>
+              <div id="contestOptions" role="listbox" aria-labelledby="contestLabel" hidden></div>
+            </div>
           </div>
           <div class="field">
             <label for="track">参加赛道 <em>*</em></label>
@@ -1396,6 +1426,81 @@ function preview(index,sequence=episodes.slice()){
   }
 }
 
+// 原生选项保存表单值，列表独立展示报名及投稿状态。
+const contest=$('#contest'), picker=$('#contestPicker'), choices=$('#contestOptions')
+let activeContest=null
+function contestLabel(option){
+  const badge=!option.value?'':option.disabled?'已投稿':option.hasAttribute('data-registered')?'已报名':''
+  return `<span class="clip">${esc(option.text)}</span>`+
+    (badge?`<span class="contest-badge">${badge}</span>`:'')
+}
+function syncContest(){
+  if(contest.selectedOptions[0]?.disabled)contest.selectedIndex=0
+  $('#contestChoice').innerHTML=contestLabel(contest.selectedOptions[0])
+  picker.removeAttribute('aria-invalid')
+  choices.innerHTML=Array.from(contest.options).slice(1).map(opt=>`
+    <div role="option" id="contestOption${opt.index}" data-index="${opt.index}" title="${esc(opt.text)}"
+      aria-selected="${opt.selected}" aria-disabled="${opt.disabled}">
+      ${contestLabel(opt)}${opt.selected?icon('check'):''}
+    </div>`).join('')
+}
+function highlightContest(item){
+  activeContest?.classList.remove('highlight')
+  activeContest=item
+  if(!item)return picker.removeAttribute('aria-activedescendant')
+  item.classList.add('highlight')
+  picker.setAttribute('aria-activedescendant',item.id)
+  item.scrollIntoView({block:'nearest'})
+}
+function toggleContests(open){
+  choices.hidden=!open
+  picker.setAttribute('aria-expanded',String(open))
+  highlightContest(open?choices.querySelector('[aria-selected=true]')||choices.querySelector('[aria-disabled=false]'):null)
+}
+function chooseContest(item){
+  const option=contest.options[item?.dataset.index]
+  if(!option||option.disabled)return
+  contest.selectedIndex=option.index
+  toggleContests(false)
+  contest.dispatchEvent(new Event('change',{bubbles:true}))
+  picker.focus({preventScroll:true})
+}
+contest.onchange=syncContest
+contest.oninvalid=e=>{
+  e.preventDefault()
+  picker.setAttribute('aria-invalid','true')
+  picker.focus()
+  notice('请选择大赛')
+}
+picker.onclick=()=>toggleContests(choices.hidden)
+picker.onkeydown=e=>{
+  if(e.key==='Escape'||e.key==='Tab')return toggleContests(false)
+  if(e.key==='Enter'||e.key===' '){
+    e.preventDefault()
+    return choices.hidden?toggleContests(true):chooseContest(activeContest)
+  }
+  if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return
+  e.preventDefault()
+  const items=Array.from(choices.querySelectorAll('[aria-disabled=false]'))
+  const index=items.indexOf(activeContest)
+  if(choices.hidden)toggleContests(true)
+  if(!items.length)return
+  const next=e.key==='Home'?0:e.key==='End'?items.length-1:
+    e.key==='ArrowUp'?(index<0?items.length-1:Math.max(0,index-1)):Math.min(items.length-1,index+1)
+  highlightContest(items[next])
+}
+choices.onclick=e=>chooseContest(e.target.closest('[role=option]'))
+choices.onpointermove=e=>{
+  const item=e.target.closest('[aria-disabled=false]')
+  if(e.pointerType==='mouse'&&item&&item!==activeContest)highlightContest(item)
+}
+function dismissContests(e){
+  if(!choices.hidden&&!e.target.closest('.contest-control'))toggleContests(false)
+}
+document.addEventListener('pointerdown',dismissContests)
+document.addEventListener('focusin',dismissContests)
+syncContest()
+
 for(const input of document.querySelectorAll('.fields input,.fields textarea')){
   function sync(){
     if(input.required)input.setCustomValidity(input.value.trim()?'':'请填写此字段')
@@ -1413,6 +1518,8 @@ $('.statement-link').onclick=e=>{
 $('#saveDraft').onclick=()=>notice('草稿保存成功')
 $('#entry').onsubmit=e=>{
   e.preventDefault()
+  const selectedContest=contest.selectedOptions[0]
+  if(!selectedContest||selectedContest.disabled)return notice('请选择可投稿的大赛')
   if(!finishEdit(true))return
   if(episodes.includes(pendingSample) && pendingSample?.status==='uploading' && !sampleFinishing){
     sampleFinishing=setTimeout(()=>{
@@ -1442,7 +1549,12 @@ $('#entry').onsubmit=e=>{
       <p>参赛分集<strong>${episodes.length} 集</strong></p>
     </div>
     <footer><button class="quiet" data-close>返回检查</button><button class="primary" id="confirm">确认提交</button></footer>`)
-  $('#confirm').onclick=()=>dialog.close()
+  $('#confirm').onclick=()=>{
+    selectedContest.disabled=true
+    syncContest()
+    dialog.close()
+    notice('模拟投稿成功，该大赛已标记为已投稿')
+  }
 }
 render()
 </script>
