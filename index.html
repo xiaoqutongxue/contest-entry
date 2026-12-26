@@ -707,7 +707,7 @@ button.primary.danger:enabled:hover{background:#fa8a92;color:#251216}
   <nav class="studio-bar" aria-label="创作操作栏">
     <div class="studio-project">
       <button type="button" class="studio-back" data-studio="返回项目" title="返回 大赛项目"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAkklEQVR4nO3SYQqAMAiG4R1tR9vNOpoRq5BgTTc//eNg0A/lfaIKEZXIGxpPwC6gRgIa9XNEAJ443c+uAB7ffnstwDyuAUDiUgAsLgFA4zMAPP4HcImPADx+nWp8pwCP80K+8eoEaCOA6/cfAcJ/QlfEbACOkAxBEdJBGEIzDEFoF8wRK0umiNVFjggBmN0EJOAEMbprymyVCN4AAAAASUVORK5CYII=" alt=""><span>大赛项目</span></button>
-      <div class="studio-select">
+      <div class="studio-select" hidden>
         <select id="studioEpisode" aria-label="选择剧集"></select>
         <img class="studio-down" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAcUlEQVR4nO3SsQ3AIAxEUUZnNIbwPiQpkFDgnDsIFRSukP6TbIKZhZWzNH6ADYF0T/wh+jQyAvIkUuIJrWgGaeLoBiNIN+4dWUFg3ANYxI1/AXWgh3hvNIBCVJwF3kE6rgA1Iv0wBSgIHR8B5DnABsAFzUPAebMwKLQAAAAASUVORK5CYII=" alt="">
       </div>
@@ -1008,28 +1008,12 @@ function episodeRow(ep,i){
   </li>`
 }
 
-const studioEpisode=$('#studioEpisode')
-function syncStudio(){
-  const selected=studioEpisode.value
-  studioEpisode.replaceChildren(...episodes.map((ep,i)=>{
-    const label='第'+(i+1)+'集'
-    const option=new Option(label+'：'+label,ep.id)
-    option.title=ep.title
-    option.disabled=Boolean(ep.status)
-    return option
-  }))
-  const current=episodes.find(ep=>String(ep.id)===selected && !ep.status) || episodes.find(ep=>!ep.status)
-  if(current)studioEpisode.value=current.id
-  else studioEpisode.replaceChildren(new Option('暂无可用剧集',''))
-  studioEpisode.disabled=!current
-}
 $('.studio-bar').addEventListener('click',e=>{
   const action=e.target.closest('[data-studio]')?.dataset.studio
   if(action)notice(action+'功能暂未接入')
 })
 
 function render(){
-  syncStudio()
   if(drag) endDrag(false)
   $('#total').textContent=episodes.length
   $('#clearEpisodes').disabled=episodes.length===0
@@ -1261,7 +1245,6 @@ async function processBatch(files,isExport=false){
     const index=episodes.indexOf(ep)
     if(index>=0)list.children[index].outerHTML=episodeRow(ep,index)
   }
-  syncStudio()
   if(added)notice('已添加 '+added+' 集')
 }
 $('#files').onchange=e=>{processBatch([...e.target.files]);e.target.value=''}
@@ -1524,7 +1507,6 @@ $('#entry').onsubmit=e=>{
   if(episodes.includes(pendingSample) && pendingSample?.status==='uploading' && !sampleFinishing){
     sampleFinishing=setTimeout(()=>{
       pendingSample.status=undefined
-      syncStudio()
       const i=episodes.indexOf(pendingSample)
       const row=list.children[i]
       if(row?.classList.contains('row-uploading'))row.outerHTML=episodeRow(pendingSample,i)
@@ -1567,7 +1549,9 @@ const projectShots=initial.map((item,i)=>({
   ...(i===0?{poster:cutImage.src,frames:[cutImage.src]}:{}),
   duration:4.06, size:'4.2 MB', line:'', color:'#fff'
 }))
-let projectIndex=0,submissionSelection
+const studioEpisode=$('#studioEpisode')
+studioEpisode.replaceChildren(...projectShots.map((_,i)=>new Option('第'+(i+1)+'集：第'+(i+1)+'集',i)))
+let projectIndex=0
 function enterProduction(){
   if(!production.hidden || !finishEdit(true))return
   if(!episodes.some(ep=>ep.status==='uploading')){
@@ -1592,6 +1576,7 @@ function showProduction(show){
   stopCut()
   $('.workspace').hidden=show
   production.hidden=!show
+  $('.studio-select').hidden=!show
   $('.film-actions').hidden=!show
   document.body.classList.toggle('making',show)
   document.title=show?'成片制作 · trae创建':'大赛投稿 · 第七码头'
@@ -1600,16 +1585,7 @@ function showProduction(show){
   active.setAttribute('aria-current','step')
   inactive.classList.remove('studio-current')
   inactive.removeAttribute('aria-current')
-  if(show){
-    submissionSelection=studioEpisode.value
-    studioEpisode.replaceChildren(...projectShots.map((ep,i)=>new Option('第'+(i+1)+'集：第'+(i+1)+'集',i)))
-    studioEpisode.disabled=false
-    studioEpisode.value=projectIndex
-    loadShot()
-  }else{
-    syncStudio()
-    if(get(+submissionSelection))studioEpisode.value=submissionSelection
-  }
+  if(show)loadShot()
   window.scrollTo(0,0)
 }
 makeStep.onclick=enterProduction
